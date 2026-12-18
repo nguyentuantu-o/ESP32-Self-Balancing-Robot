@@ -7,6 +7,17 @@
 volatile int32_t leftCount = 0;
 volatile int32_t rightCount = 0;
 
+// ===== POSITION LOOP TUNING =====
+// Adjust these gains to tune wheel-position holding.
+static constexpr float POSITION_KP = 0.1f;      // deg/count
+static constexpr float POSITION_KI = 0.0000004f;  // deg/(count*s)
+static constexpr float POSITION_KD = 1.0f; // deg/(count/s)
+static constexpr float MAX_POSITION_TILT = 0.5f; // degrees
+static constexpr float POSITION_INTEGRAL_LIMIT = 50000.0f;
+
+static int32_t previousPosition = 0;
+static float positionIntegral = 0.0f;
+
 // Bao ve bien dem giua ISR va loop
 portMUX_TYPE encoderMux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -20,7 +31,7 @@ void IRAM_ATTR leftEncoderISR() {
         leftCount--;
     } else {
         leftCount++;
-    }
+    } // Tang hoac giam bien dem encoder trai tuong ung voi trang thai cua chan B
 
     portEXIT_CRITICAL_ISR(&encoderMux);
 }
@@ -85,7 +96,7 @@ void resetEncoder() {
     rightCount = 0;
     portEXIT_CRITICAL(&encoderMux);
 }
-constexpr float CPR = 697.0f;
+constexpr float CPR = 700.0f;
 
 float calculateRPM(int32_t deltaCount, float dt) {
     if (dt <= 0.0f) {
@@ -93,4 +104,40 @@ float calculateRPM(int32_t deltaCount, float dt) {
     }
 
     return deltaCount * 60.0f / (CPR * dt);
+}
+
+void resetPositionController() {
+    previousPosition = 0;
+    positionIntegral = 0.0f;
+}
+
+PositionControlData updatePositionController(float dt) {
+    const int64_t countSum = (int64_t)getLeftCount() + getRightCount();
+    const int32_t position = (int32_t)(countSum / 2);
+
+    if (dt <= 0.0f) {
+        return {position, 0.0f, 0.0f};
+    }
+
+    const float velocity = (position - previousPosition) / dt;
+    previousPosition = position;
+
+    // Sign convention validated on this robot: positive travel needs positive
+    // position correction. The velocity term uses the tuned sign below.
+    const float positionError = -static_cast<float>(position);
+    positionIntegral = constrain(
+        positionIntegral + positionError * dt,
+        -POSITION_INTEGRAL_LIMIT,
+        POSITION_INTEGRAL_LIMIT
+    );
+
+    const float correction = constrain(
+        -(POSITION_KP * positionError
+            + POSITION_KI * positionIntegral
+            - POSITION_KD * velocity),
+        -MAX_POSITION_TILT,
+        MAX_POSITION_TILT
+    );
+
+    return {position, velocity, correction};
 }
