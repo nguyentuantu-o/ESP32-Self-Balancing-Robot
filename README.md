@@ -91,5 +91,9 @@ Tune the loops in this order:
 [Bottom Layer](hardware/export/self-balancing-Back.svg)
 
 ### KiCad Source Files
-
 [View KiCad Project](hardware/kicad/)
+
+## DEMO
+
+https://github.com/user-attachments/assets/9ea43133-5f64-424b-a3d1-c397660aed51
+
